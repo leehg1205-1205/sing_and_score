@@ -853,6 +853,44 @@
   </div>
 
   <!-- ========================================================= -->
+  <!-- MODAL 1: 발성 워밍업 & 마이크 테스트 모달 -->
+  <!-- ========================================================= -->
+  <div id="warmupModal" class="hidden fixed inset-0 bg-black/80 backdrop-blur-sm z-50 flex items-center justify-center p-4">
+    <div class="bg-[#161620] border-2 border-yellow-400/50 rounded-3xl max-w-md w-full p-6 space-y-4 shadow-2xl text-center">
+      <div class="flex items-center justify-between">
+        <h3 class="text-xl text-yellow-300 flex items-center gap-2">
+          <span>🎤</span> 발성 워밍업 & 마이크 테스트
+        </h3>
+        <button onclick="app.closeWarmupModal()" class="text-gray-400 hover:text-white text-xl">✕</button>
+      </div>
+      <p class="text-xs sm:text-sm text-gray-300 leading-relaxed">
+        아래 버튼을 눌러 마이크를 켠 뒤, <span class="text-emerald-300 font-bold">"아~"</span> 하고 소리를 내어 내 목소리가 정확히 인식되는지 확인해보세요!
+      </p>
+
+      <div class="bg-[#0C0C12] border border-gray-800 rounded-2xl p-4 space-y-2">
+        <div id="modalMicStatus" class="text-sm text-emerald-300 font-bold">🎙️ 마이크 대기 중 (아래 버튼을 눌러주세요)</div>
+        <div id="modalPitchBig" class="text-3xl text-yellow-300 font-bold py-1">--</div>
+        <div class="w-full h-2.5 bg-gray-800 rounded-full overflow-hidden">
+          <div id="modalVolumeBar" class="h-full bg-gradient-to-r from-emerald-400 to-pink-400 transition-all duration-75" style="width: 0%;"></div>
+        </div>
+      </div>
+
+      <div class="flex gap-2">
+        <button onclick="app.toggleMicrophone()" class="flex-1 py-2.5 rounded-2xl bg-emerald-400 hover:bg-emerald-300 text-gray-950 font-bold text-sm transition">
+          🎤 마이크 켜기 / 끄기
+        </button>
+        <button onclick="app.playSingleTone('C4', 0.8)" class="flex-1 py-2.5 rounded-2xl bg-[#1E1E2A] hover:bg-[#2A2A3B] text-yellow-300 border border-yellow-400/40 text-sm transition">
+          🔔 기준음(도 C4) 듣기
+        </button>
+      </div>
+
+      <button onclick="app.closeWarmupModal()" class="w-full py-2.5 rounded-2xl bg-gray-800 hover:bg-gray-700 text-white text-sm">
+        확인 완료
+      </button>
+    </div>
+  </div>
+
+  <!-- ========================================================= -->
   <!-- MODAL 2: 시창/게임 완료 결과 및 캐릭터 칭찬/교정 리포트 모달 -->
   <!-- ========================================================= -->
   <div id="resultModal" class="hidden fixed inset-0 bg-black/80 backdrop-blur-sm z-50 flex items-center justify-center p-4">
@@ -1940,6 +1978,10 @@
           return;
         }
         try {
+          if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+            this.showToast('현재 브라우저 환경에서는 마이크 API를 지원하지 않습니다. (HTTPS 주소를 확인해주세요)');
+            return;
+          }
           this.ensureAudioContext();
           const stream = await navigator.mediaDevices.getUserMedia({
             audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: false }
@@ -1953,16 +1995,91 @@
           this.state.micActive = true;
 
           const btn = document.getElementById('btnToggleMic');
-          btn.textContent = '마이크 끄기 (ON)';
-          btn.className = 'px-3 py-1 rounded-full bg-rose-500/20 text-rose-300 border border-rose-500/40 text-xs transition';
-          document.getElementById('modalMicStatus').textContent = '🎙️ 마이크 연결됨! 소리를 내보세요.';
+          if (btn) {
+            btn.textContent = '마이크 끄기 (ON)';
+            btn.className = 'px-3 py-1 rounded-full bg-rose-500/20 text-rose-300 border border-rose-500/40 text-xs transition';
+          }
+          const modalStatus = document.getElementById('modalMicStatus');
+          if (modalStatus) modalStatus.textContent = '🎙️ 마이크 연결됨! 지금 소리를 내보세요.';
 
           this.detectPitchLoop();
           this.showToast('마이크가 연결되었습니다! 노래를 불러보세요 🎤');
         } catch (err) {
-          this.showToast('마이크 접근 권한이 없거나 장치를 찾을 수 없어 피아노 건반 모드로 작동합니다.');
-          document.getElementById('modalMicStatus').textContent = '⚠️ 마이크 권한 없음 (피아노 건반 입력 지원)';
+          console.error('Microphone error:', err);
+          const modalStatus = document.getElementById('modalMicStatus');
+          if (modalStatus) modalStatus.textContent = '⚠️ 브라우저 주소창 왼쪽 자물쇠에서 마이크를 [허용]으로 바꿔주세요!';
+          this.showToast(`마이크 연결 실패 (${err.name}): 브라우저 주소창에서 마이크 권한을 허용해주세요!`);
         }
+      },
+
+      stopMicrophone() {
+        this.state.micActive = false;
+        if (this.state.pitchLoopId) cancelAnimationFrame(this.state.pitchLoopId);
+        if (this.state.micStream) {
+          this.state.micStream.getTracks().forEach(t => t.stop());
+          this.state.micStream = null;
+        }
+        const btn = document.getElementById('btnToggleMic');
+        if (btn) {
+          btn.textContent = '마이크 켜기';
+          btn.className = 'px-3 py-1 rounded-full bg-emerald-500/20 text-emerald-300 border border-emerald-500/40 text-xs transition';
+        }
+        const modalStatus = document.getElementById('modalMicStatus');
+        if (modalStatus) modalStatus.textContent = '🎙️ 마이크가 꺼져 있습니다.';
+      },
+
+      // 자기상관(Autocorrelation) 기반 실시간 기본 주파수(Pitch) 추출 알고리즘
+      autoCorrelate(buf, sampleRate) {
+        let size = buf.length;
+        let rms = 0;
+        for (let i = 0; i < size; i++) {
+          const val = buf[i];
+          rms += val * val;
+        }
+        rms = Math.sqrt(rms / size);
+        // 배경 소음 필터링 임계값 (작은 목소리도 잘 잡히도록 0.008 설정)
+        if (rms < 0.008) return -1;
+
+        let r1 = 0, r2 = size - 1;
+        const thres = 0.2;
+        for (let i = 0; i < size / 2; i++) {
+          if (Math.abs(buf[i]) < thres) { r1 = i; break; }
+        }
+        for (let i = 1; i < size / 2; i++) {
+          if (Math.abs(buf[size - i]) < thres) { r2 = size - i; break; }
+        }
+
+        const trimmed = buf.slice(r1, r2);
+        size = trimmed.length;
+        if (size < 32) return -1;
+
+        const c = new Array(size).fill(0);
+        for (let i = 0; i < size; i++) {
+          for (let j = 0; j < size - i; j++) {
+            c[i] = c[i] + trimmed[j] * trimmed[j + i];
+          }
+        }
+
+        let d = 0;
+        while (d < size - 1 && c[d] > c[d + 1]) d++;
+        let maxval = -1, maxpos = -1;
+        for (let i = d; i < size; i++) {
+          if (c[i] > maxval) {
+            maxval = c[i];
+            maxpos = i;
+          }
+        }
+        if (maxpos <= 0) return -1;
+
+        let T0 = maxpos;
+        const x1 = c[T0 - 1], x2 = c[T0], x3 = c[T0 + 1];
+        if (x1 !== undefined && x3 !== undefined) {
+          const a = (x1 + x3 - 2 * x2) / 2;
+          const b = (x3 - x1) / 2;
+          if (a) T0 = T0 - b / (2 * a);
+        }
+
+        return sampleRate / T0;
       },
 
       stopMicrophone() {
@@ -2348,9 +2465,17 @@
 
         const buffer = new Float32Array(this.state.analyser.fftSize);
         this.state.analyser.getFloatTimeDomainData(buffer);
+
+        // 음량(RMS) 계산하여 워밍업 모달 볼륨 게이지 업데이트
+        let sumSq = 0;
+        for (let i = 0; i < buffer.length; i++) sumSq += buffer[i] * buffer[i];
+        const rms = Math.sqrt(sumSq / buffer.length);
+        const volBar = document.getElementById('modalVolumeBar');
+        if (volBar) volBar.style.width = `${Math.min(100, Math.round(rms * 550))}%`;
+
         const freq = this.autoCorrelate(buffer, this.state.audioCtx.sampleRate);
 
-        if (freq > 80 && freq < 1100) {
+        if (freq > 75 && freq < 1200) {
           const info = freqToNoteInfo(freq);
           this.state.detectedNote = info.fullNote;
           this.state.detectedFreq = freq;
@@ -2358,7 +2483,11 @@
 
           document.getElementById('detectedNoteText').textContent = `${info.koName} (${info.fullNote})`;
           document.getElementById('detectedFreqText').textContent = `${freq.toFixed(1)} Hz · 마이크 실시간 인식`;
-          document.getElementById('modalMicStatus').textContent = `감지음: ${info.koName} (${info.fullNote}) · ${freq.toFixed(1)}Hz`;
+
+          const modalStatus = document.getElementById('modalMicStatus');
+          if (modalStatus) modalStatus.textContent = `인식 성공! 주파수: ${freq.toFixed(1)} Hz`;
+          const modalPitchBig = document.getElementById('modalPitchBig');
+          if (modalPitchBig) modalPitchBig.textContent = `${info.koName} (${info.fullNote})`;
 
           const clampedCents = Math.max(-50, Math.min(50, info.cents));
           const percent = 50 + clampedCents;
